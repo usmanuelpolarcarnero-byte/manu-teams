@@ -587,12 +587,25 @@
         function initParticles() { /* handled by CSS background layers */ }
 
         // ===== ANTI-CHEAT SYSTEM =====
+        // PARCHE 07/12/2026: pantalla completa obligatoria + detección de
+        // pantalla dividida. Al rendir, el examen se pone en pantalla
+        // completa; salir de ella, dividir la pantalla o cambiar de pestaña
+        // cuenta en el MISMO contador (cheatWarnings): a la 3ª advertencia
+        // el examen se entrega solo. Clic derecho, copiar/pegar y DevTools
+        // siguen con el mismo contador pero se entregan a la 5ª
+        // (comportamiento verificado el 03/12/2026, se mantiene).
         let antiCheatActive = false;
         let cheatWarnings = 0;
+        let fullscreenExpected = false; // true si se logró entrar a pantalla completa al iniciar
+        let wasFullSize = true;         // estado anterior del tamaño de ventana (anti-spam de resize)
+        let lastFullscreenExitAt = 0;   // para no contar dos veces la salida (resize que sigue al Esc)
 
         function enableAntiCheat() {
             antiCheatActive = true;
             cheatWarnings = 0;
+            fullscreenExpected = false;
+            wasFullSize = true;
+            lastFullscreenExitAt = 0;
             const bar = document.getElementById('antiCheatBar');
             bar.classList.add('active');
             bar.className = 'anti-cheat-bar active';
@@ -608,10 +621,16 @@
             document.addEventListener('keydown', preventDevTools);
             // Detect tab visibility
             document.addEventListener('visibilitychange', detectTabSwitch);
+            // PARCHE 07/12/2026: salida de pantalla completa
+            document.addEventListener('fullscreenchange', detectFullscreenExit);
+            document.addEventListener('webkitfullscreenchange', detectFullscreenExit);
+            // PARCHE 07/12/2026: pantalla dividida / ventana reducida
+            window.addEventListener('resize', detectSplitScreen);
         }
 
         function disableAntiCheat() {
             antiCheatActive = false;
+            fullscreenExpected = false;
             const bar = document.getElementById('antiCheatBar');
             bar.classList.remove('active');
             document.removeEventListener('contextmenu', preventContextMenu);
@@ -620,6 +639,15 @@
             document.removeEventListener('cut', preventCopy);
             document.removeEventListener('keydown', preventDevTools);
             document.removeEventListener('visibilitychange', detectTabSwitch);
+            document.removeEventListener('fullscreenchange', detectFullscreenExit);
+            document.removeEventListener('webkitfullscreenchange', detectFullscreenExit);
+            window.removeEventListener('resize', detectSplitScreen);
+            // Salir de pantalla completa al terminar el examen (después de
+            // quitar los listeners, para que el evento no cuente advertencia)
+            if(document.fullscreenElement || document.webkitFullscreenElement){
+                const p = document.exitFullscreen ? document.exitFullscreen() : (document.webkitExitFullscreen ? document.webkitExitFullscreen() : null);
+                if(p && p.catch) p.catch(()=>{});
+            }
         }
 
         function preventContextMenu(e) { if(antiCheatActive){e.preventDefault(); showCheatWarning('Clic derecho bloqueado durante el examen');} }
@@ -631,22 +659,86 @@
                 showCheatWarning('Herramientas de desarrollo bloqueadas');
             }
         }
+        // Advertencia GRAVE (pestaña, pantalla completa, pantalla dividida):
+        // las tres usan el MISMO contador; a la 3ª el examen se entrega solo.
+        function registerSeriousWarning(msg) {
+            cheatWarnings++;
+            const bar = document.getElementById('antiCheatBar');
+            bar.className = 'anti-cheat-bar active warning';
+            document.getElementById('antiCheatText').textContent = `⚠️ ${msg} (Advertencia ${cheatWarnings}/3) — Esto quedará registrado`;
+            if(cheatWarnings >= 3) {
+                showToast('Demasiados intentos. Examen cancelado.', 'error');
+                submitExamForced();
+            }
+        }
         function detectTabSwitch() {
             if(!antiCheatActive) return;
             if(document.hidden) {
-                cheatWarnings++;
-                const bar = document.getElementById('antiCheatBar');
-                bar.className = 'anti-cheat-bar active warning';
-                document.getElementById('antiCheatText').textContent = `⚠️ Cambiaste de pestaña (Advertencia ${cheatWarnings}/3) — Esto quedará registrado`;
-                if(cheatWarnings >= 3) {
-                    showToast('Has cambiado de pestaña demasiadas veces. Examen cancelado.', 'error');
-                    submitExamForced();
-                }
+                registerSeriousWarning('Cambiaste de pestaña');
             } else {
                 const bar = document.getElementById('antiCheatBar');
                 bar.className = 'anti-cheat-bar active';
                 document.getElementById('antiCheatText').textContent = 'Modo examen seguro activado';
             }
+        }
+        // PARCHE 07/12/2026: el alumno salió de pantalla completa (Esc,
+        // gesto, cambio de app). Solo cuenta si la pantalla completa se
+        // había logrado al iniciar; si además el documento quedó oculto, el
+        // cambio de pestaña ya lo cuenta (no contar dos veces lo mismo).
+        function detectFullscreenExit() {
+            if(!antiCheatActive || !fullscreenExpected) return;
+            if(document.hidden) return;
+            const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+            if(!fsEl) {
+                lastFullscreenExitAt = Date.now();
+                registerSeriousWarning('Saliste de pantalla completa');
+            }
+        }
+        // PARCHE 07/12/2026: pantalla dividida / multi-ventana / ventana
+        // flotante: la ventana deja de ocupar toda la pantalla. Se detecta
+        // por resize comparando con el tamaño de la pantalla. El teclado
+        // virtual achica solo el ALTO sin cambiar el ancho: no es trampa,
+        // por eso el alto se ignora cuando hay un campo editable enfocado
+        // (y en el examen ni siquiera hay campos de texto, solo opciones).
+        // Solo cuenta al pasar de tamaño completo a reducido, no a cada
+        // evento de resize mientras sigue chica.
+        function detectSplitScreen() {
+            if(!antiCheatActive) return;
+            // En pantalla completa no se puede dividir; y si el documento
+            // está oculto, el cambio de pestaña ya lo cuenta.
+            if(document.fullscreenElement || document.webkitFullscreenElement) { wasFullSize = true; return; }
+            if(document.hidden) return;
+            // La ventana acaba de salir de pantalla completa con Esc: el
+            // resize que sigue es parte de esa misma salida, no otra trampa.
+            if(Date.now() - lastFullscreenExitAt < 2000) return;
+            const fullW = (window.screen && window.screen.width) || window.innerWidth;
+            const fullH = (window.screen && window.screen.availHeight) || window.innerHeight;
+            const w = window.innerWidth, h = window.innerHeight;
+            const ae = document.activeElement;
+            const inputFocused = !!(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName));
+            const widthOk = w >= fullW * 0.9;
+            const heightOk = inputFocused || h >= fullH * 0.7;
+            const isFull = widthOk && heightOk;
+            if(!isFull && wasFullSize) {
+                wasFullSize = false;
+                registerSeriousWarning('Pantalla dividida o ventana reducida');
+            } else if(isFull) {
+                wasFullSize = true;
+            }
+        }
+        // PARCHE 07/12/2026: pide pantalla completa al iniciar el examen.
+        // Devuelve true si quedó activa. En aparatos sin soporte (p. ej.
+        // iPhone, donde la API no existe) devuelve false sin penalizar.
+        async function requestExamFullscreen() {
+            const el = document.documentElement;
+            const req = el.requestFullscreen || el.webkitRequestFullscreen;
+            if(!req || document.fullscreenEnabled === false) return false;
+            try {
+                const p = req.call(el);
+                if(p && p.catch) await p;
+                fullscreenExpected = !!(document.fullscreenElement || document.webkitFullscreenElement);
+                return fullscreenExpected;
+            } catch(e) { fullscreenExpected = false; return false; }
         }
         function showCheatWarning(msg) {
             showToast(msg, 'warning');
@@ -1125,6 +1217,21 @@
 
             // Enable anti-cheat
             enableAntiCheat();
+            // PARCHE 07/12/2026: pantalla completa OBLIGATORIA al rendir.
+            // Si el navegador no la concede, se reintenta una vez; si sigue
+            // sin concederla, el examen sigue pero con 1 advertencia (1/3)
+            // y el aviso en pantalla. En aparatos sin soporte (iPhone) no
+            // se penaliza: la detección de pantalla dividida sigue cuidando.
+            const fsOk = await requestExamFullscreen();
+            if(!fsOk && (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen) && document.fullscreenEnabled !== false) {
+                if(confirm('El examen debe rendirse en PANTALLA COMPLETA. Toca Aceptar para activarla.')) {
+                    await requestExamFullscreen();
+                }
+                if(!fullscreenExpected) {
+                    registerSeriousWarning('Sin pantalla completa');
+                    detectSplitScreen();
+                }
+            }
             // Start timer
             const duration = exam.duration || 30;
             let submitted = false;
