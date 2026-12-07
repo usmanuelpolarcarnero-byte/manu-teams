@@ -297,6 +297,10 @@
                             <input type="number" id="examDuration" value="30" min="1" max="180" class="w-full">
                         </div>
                         <div>
+                            <label class="text-xs text-gray-400 block mb-1">Preguntas por alumno (vacío = todas)</label>
+                            <input type="number" id="examQuestionsPerStudent" placeholder="Ej. 10 de 30" min="1" class="w-full">
+                        </div>
+                        <div>
                             <label class="text-xs text-gray-400 block mb-1">Fecha límite</label>
                             <input type="date" id="examDueDate" class="w-full">
                         </div>
@@ -438,9 +442,10 @@
                 <input type="text" id="manualOption1" placeholder="Opción 2" class="bg-gray-800 border p-2 rounded-lg">
                 <input type="text" id="manualOption2" placeholder="Opción 3" class="bg-gray-800 border p-2 rounded-lg">
                 <input type="text" id="manualOption3" placeholder="Opción 4" class="bg-gray-800 border p-2 rounded-lg">
+                <input type="text" id="manualOption4" placeholder="Opción 5" class="bg-gray-800 border p-2 rounded-lg">
             </div>
             <select id="manualCorrect" class="w-full bg-gray-800 border p-2 rounded-lg mb-4">
-                <option value="0">Opción 1 correcta</option><option value="1">Opción 2 correcta</option><option value="2">Opción 3 correcta</option><option value="3">Opción 4 correcta</option>
+                <option value="0">Opción 1 correcta</option><option value="1">Opción 2 correcta</option><option value="2">Opción 3 correcta</option><option value="3">Opción 4 correcta</option><option value="4">Opción 5 correcta</option>
             </select>
             <div class="flex justify-end gap-3"><button id="closeManualModal" class="bg-gray-600 px-4 py-2 rounded-lg">Cancelar</button><button id="addManualQuestionBtn" class="bg-emerald-600 px-4 py-2 rounded-lg">Agregar</button></div>
         </div>
@@ -502,10 +507,10 @@
         }
 
         function shuffleExamQuestions(questions) {
-            const shuffled = questions.map(q=>{
+            const shuffled = questions.map((q,i)=>{
                 const opts=[...q.options];const correctText=opts[q.correct];
                 shuffleArray(opts);const newCorrect=opts.indexOf(correctText);
-                return {text:q.text,options:opts,correct:newCorrect};
+                return {text:q.text,options:opts,correct:newCorrect,_bank:i};
             });
             shuffleArray(shuffled);
             return shuffled;
@@ -515,15 +520,15 @@
             for(let i=0;i<questions.length;i++){
                 const q=questions[i];
                 if(!q.text||!q.text.trim())throw new Error(`Pregunta ${i+1}: texto vacío`);
-                if(!q.options||q.options.length<4)throw new Error(`Pregunta ${i+1}: debe tener 4 opciones`);
-                for(let j=0;j<4;j++){if(!q.options[j]||!q.options[j].trim())throw new Error(`Pregunta ${i+1}: opción ${j+1} vacía`);}
-                if(q.correct===undefined||q.correct<0||q.correct>3)throw new Error(`Pregunta ${i+1}: respuesta correcta inválida`);
+                if(!q.options||q.options.length<4||q.options.length>5)throw new Error(`Pregunta ${i+1}: debe tener 4 o 5 opciones`);
+                for(let j=0;j<q.options.length;j++){if(!q.options[j]||!q.options[j].trim())throw new Error(`Pregunta ${i+1}: opción ${j+1} vacía`);}
+                if(q.correct===undefined||q.correct<0||q.correct>=q.options.length)throw new Error(`Pregunta ${i+1}: respuesta correcta inválida`);
             }
             return true;
         }
 
         const allGrades = ["PRIMERO DE PRIMARIA","SEGUNDO DE PRIMARIA","TERCERO DE PRIMARIA","CUARTO DE PRIMARIA","QUINTO DE PRIMARIA","SEXTO DE PRIMARIA","PRIMERO DE SECUNDARIA","SEGUNDO DE SECUNDARIA","TERCERO DE SECUNDARIA","CUARTO DE SECUNDARIA","QUINTO DE SECUNDARIA"];
-        const allAreas = ["Matemáticas","Comunicación","Ciencias Sociales","Ciencia y Tecnología","Personal Social","Inglés","Arte y Cultura","Educación Física","Computación","Educación Religiosa","Tutoría","EPT"];
+        const allAreas = ["Matemáticas","Comunicación","Ciencias Sociales","DPCC","Ciencia y Tecnología","Personal Social","Inglés","Arte y Cultura","Educación Física","Computación","Educación Religiosa","Tutoría","EPT"];
 
         function showToast(msg, type='info') {
             const toast = document.getElementById('toast');
@@ -533,6 +538,17 @@
             setTimeout(() => toast.classList.remove('show'), 3000);
         }
         function escapeHtml(s) { return s ? s.replace(/[&<>]/g, m => m==='&'?'&amp;':m==='<'?'&lt;':'&gt;') : ''; }
+
+        // ===== PARCHE 26/11/2026: fechas límite y select de correcta =====
+        // dueDate es 'YYYY-MM-DD' del <input type="date">. Antes se hacía
+        // new Date("YYYY-MM-DD"), que es medianoche UTC y en Lima (UTC-5)
+        // caía el día anterior: el examen vencía a las 00:00 del día del
+        // examen. Ahora se interpreta como fecha LOCAL y vence a las 23:59:59.
+        function parseDueDate(str){ if(!str) return null; const p=String(str).split('-'); if(p.length!==3) return new Date(str); return new Date(+p[0], +p[1]-1, +p[2], 23, 59, 59, 999); }
+        function parseDayStart(str){ if(!str) return null; const p=String(str).split('-'); if(p.length!==3) return new Date(str); return new Date(+p[0], +p[1]-1, +p[2], 0, 0, 0, 0); }
+        function formatDueDate(str){ const d=parseDueDate(str); return d ? d.toLocaleDateString('es-PE') : ''; }
+        // Select de respuesta correcta con N opciones (4 o 5)
+        function correctSelectHTML(correct, n){ let o=''; for(let i=0;i<n;i++) o+=`<option value="${i}"${correct===i?' selected':''}>Opción ${i+1}</option>`; return `<select class="correct-option mt-2 bg-gray-700 border border-gray-600 p-2 rounded w-full">${o}</select>`; }
 
         function populateSelects() {
             const selects = ['taskGrade','examGrade','newStudentGrade','filterStudentsGrade','filterGrade','studentGradeSelect'];
@@ -773,7 +789,7 @@
             if(!filtered.length){container.innerHTML=`<p class="text-gray-400">No hay estudiantes en ${escapeHtml(selectedGrade)}</p>`;return;}
             container.innerHTML=filtered.map(s=>`
                 <div class="bg-gray-800/50 rounded-lg p-3 flex justify-between items-center border border-cyan-500/30 fade-in-up">
-                    <div><strong class="text-cyan-300">${escapeHtml(s.name)}</strong><br><span class="text-xs text-gray-400"> ${s.phones?.join(', ')||''}</span></div>
+                    <div><strong class="text-cyan-300">${escapeHtml(s.name)}</strong>${s.excluirDPCC?' <span class="text-[10px] bg-amber-600 text-white px-1 py-0.5 rounded">Sin DPCC</span>':''}${s.status==='SIN_NOMINA_2026'?' <span class="text-[10px] bg-red-600 text-white px-1 py-0.5 rounded">Sin nómina 2026</span>':''}<br><span class="text-xs text-gray-400"> ${s.phones?.join(', ')||''}</span>${s.edugemNota?`<br><span class="text-[11px] text-amber-300">${escapeHtml(s.edugemNota)}</span>`:''}</div>
                     <button class="delete-student bg-red-600 text-white px-2 py-1 rounded text-sm" data-id="${s.id}">Eliminar</button>
                 </div>
             `).join('');
@@ -901,13 +917,23 @@
                 pdf.setDrawColor(0, 198, 255); pdf.setLineWidth(0.5);
                 pdf.line(20, 33, 190, 33);
 
-                // Exam info
+                // Exam info — PARCHE PDF 03/12/2026: el título y los datos se
+                // parten con splitTextToSize (ancho 115 para no invadir el
+                // cuadro de la nota en x=140) y las líneas siguientes bajan
+                // según las líneas reales que ocupe cada dato.
                 pdf.setTextColor(30, 30, 30);
-                pdf.setFontSize(14); pdf.text(`Examen: ${exam.title}`, 20, 43);
+                pdf.setFontSize(14);
+                const titleLines = pdf.splitTextToSize(`Examen: ${exam.title}`, 115);
+                pdf.text(titleLines, 20, 43);
+                let infoY = 43 + titleLines.length * 7 + 1;
                 pdf.setFontSize(11);
-                pdf.text(`Curso: ${exam.area || '---'}`, 20, 51);
-                pdf.text(`Estudiante: ${studentName}`, 20, 59);
-                pdf.text(`Fecha: ${new Date().toLocaleDateString('es-PE', {year:'numeric',month:'long',day:'numeric'})}`, 20, 67);
+                [`Curso: ${exam.area || '---'}`,
+                 `Estudiante: ${studentName}`,
+                 `Fecha: ${new Date().toLocaleDateString('es-PE', {year:'numeric',month:'long',day:'numeric'})}`
+                ].forEach(t=>{
+                    const ls = pdf.splitTextToSize(t, 115);
+                    pdf.text(ls, 20, infoY); infoY += ls.length * 6 + 2;
+                });
 
                 // Grade box
                 pdf.setFillColor(240, 248, 255);
@@ -920,37 +946,97 @@
                 pdf.setFontSize(9); pdf.setTextColor(100, 100, 100);
                 pdf.text(`${result.score}/${result.total}`, 148, 70);
 
-                // Questions
-                let y = 82;
-                pdf.setFontSize(12); pdf.setTextColor(0, 198, 255);
-                pdf.text(`DESARROLLO DEL EXAMEN`, 20, y); y += 8;
-                pdf.setDrawColor(200, 200, 200); pdf.setLineWidth(0.3);
-                pdf.line(20, y, 190, y); y += 5;
-
-                exam.questions.forEach((q,idx)=>{
-                    if(y > 268){ pdf.addPage(); y = 20;
-                        pdf.setFontSize(12); pdf.setTextColor(0, 198, 255);
-                        pdf.text(`DESARROLLO DEL EXAMEN (cont.)`, 20, y); y += 5; }
+                // Questions — PARCHE PDF 03/12/2026: jsPDF NO parte el texto
+                // solo; pdf.text() con una cadena larga se salía del margen
+                // y se cortaba. Ahora cada bloque se parte con
+                // splitTextToSize, la posición Y avanza según las líneas
+                // reales que ocupa cada parte, y el salto de página se
+                // decide por bloque completo (nunca se parte una pregunta
+                // entre dos páginas ni se escribe bajo el pie).
+                let y = Math.max(82, infoY + 8);
+                const MX = 20;              // margen izquierdo
+                const MW = 170;             // ancho útil (20 a 190)
+                const LH = 5;               // alto de línea (mm)
+                const PAGE_BOTTOM = 278;    // no escribir más abajo
+                const blockH = lines => lines.length * LH + 2;
+                const sectionTitle = (t, yy)=>{
+                    pdf.setFontSize(12); pdf.setTextColor(0, 198, 255);
+                    pdf.text(t, MX, yy); return yy + 8;
+                };
+                const sectionRule = yy=>{
+                    pdf.setDrawColor(200, 200, 200); pdf.setLineWidth(0.3);
+                    pdf.line(MX, yy, 190, yy); return yy + 5;
+                };
+                const qs = examQuestionsForResult(exam, result);
+                // PARCHE 07/12/2026: resultado viejo sin questionIndexes ->
+                // no se inventa el detalle: solo la nota del cuadro y un
+                // aviso. El detalle solo se escribe cuando las preguntas
+                // son las que REALMENTE le tocaron al alumno.
+                if(!qs){
+                    y = sectionRule(sectionTitle(`DESARROLLO DEL EXAMEN`, y));
+                    pdf.setFontSize(10); pdf.setTextColor(30, 30, 30);
+                    const warn = pdf.splitTextToSize(`Detalle por pregunta no disponible: este examen se rindió con una versión anterior de la app que no guardó el orden de las preguntas, por lo que el detalle pregunta por pregunta no es confiable. Solo vale la calificación del cuadro: ${result.grade} (${result.score}/${result.total}).`, MW);
+                    pdf.text(warn, MX, y); y += blockH(warn);
+                } else {
+                y = sectionRule(sectionTitle(`DESARROLLO DEL EXAMEN`, y));
+                // Contador realista: mismas preguntas y misma comparación
+                // que la vista; debe coincidir con score/total guardados.
+                let correctCount = 0;
+                qs.forEach((q,idx)=>{ if(result.answers[idx]===q.correct) correctCount++; });
+                pdf.setFontSize(11); pdf.setTextColor(30, 30, 30);
+                pdf.text(`Respuestas correctas: ${correctCount} de ${qs.length}`, MX, y); y += 8;
+                qs.forEach((q,idx)=>{
                     const ua = result.answers[idx] !== undefined ? result.answers[idx] : -1;
                     const isCorrect = ua === q.correct;
                     const ut = ua === -1 ? "No respondió" : q.options[ua];
-
-                    pdf.setFontSize(10); pdf.setTextColor(30, 30, 30);
-                    pdf.text(`${idx+1}. ${q.text}`, 20, y); y += 5;
+                    pdf.setFontSize(10);
+                    const lQ = pdf.splitTextToSize(`${idx+1}. ${q.text}`, MW);
+                    const lA = pdf.splitTextToSize(`Tu respuesta: ${ut} ${isCorrect ? 'OK' : 'X'}`, MW - 4);
+                    const lC = pdf.splitTextToSize(`Respuesta correcta: ${q.options[q.correct]}`, MW - 4);
+                    const h = blockH(lQ) + blockH(lA) + blockH(lC);
+                    if(y + h > PAGE_BOTTOM){ pdf.addPage(); y = 20;
+                        y = sectionRule(sectionTitle(`DESARROLLO DEL EXAMEN (cont.)`, y)); }
+                    // PARCHE 07/12/2026: sectionTitle deja la fuente en 12;
+                    // las líneas se partieron para fuente 10. Sin este
+                    // reset, la primera pregunta de cada página nueva se
+                    // dibujaba a 12 y se salía del margen (hasta 224 mm).
+                    pdf.setFontSize(10);
+                    pdf.setTextColor(30, 30, 30);
+                    pdf.text(lQ, MX, y); y += blockH(lQ);
                     pdf.setTextColor(isCorrect ? 0 : 200, isCorrect ? 150 : 50, isCorrect ? 80 : 50);
-                    pdf.text(`   Tu respuesta: ${ut} ${isCorrect ? 'OK' : 'X'}`, 24, y); y += 5;
+                    pdf.text(lA, MX + 4, y); y += blockH(lA);
                     pdf.setTextColor(100, 100, 100);
-                    pdf.text(`   Respuesta correcta: ${q.options[q.correct]}`, 24, y); y += 7;
+                    pdf.text(lC, MX + 4, y); y += blockH(lC);
                 });
+                } // fin del else (detalle solo con questionIndexes)
 
-                // Footer
-                y = Math.max(y, 275);
+                // Footer — solo si cabe en la página; si no, en página nueva.
+                if(y > PAGE_BOTTOM){ pdf.addPage(); y = 20; }
+                const fy = Math.max(y + 4, 275);
                 pdf.setDrawColor(0, 198, 255); pdf.setLineWidth(0.3);
-                pdf.line(20, y, 190, y); y += 4;
+                pdf.line(20, fy, 190, fy);
                 pdf.setFontSize(8); pdf.setTextColor(100, 100, 100);
+                pdf.text(`Reporte generado por EduGestor Pro - I.E. J.N. Andrews`, 20, fy + 5);
                 pdf.save(`Reporte_${exam.title}_${studentName}.pdf`);
                 showToast("Reporte descargado", "success");
             } catch(e){ showToast("Error al generar reporte","error"); }
+        }
+
+        // PARCHE 07/12/2026: con examen aleatorio, las respuestas guardadas
+        // corresponden a la muestra del alumno (questionIndexes) y están en
+        // espacio del banco (ver submitExam). Sin ese campo (resultados
+        // viejos, app anterior al 07/12/2026) el orden mezclado que vio el
+        // alumno se perdió y NO se puede reconstruir: devolver null para
+        // que los llamadores muestren solo la nota guardada con un aviso,
+        // nunca un detalle inventado (el fallback anterior devolvía el
+        // banco completo y mostraba checks al azar: casos Yair y Rodrigo).
+        function examQuestionsForResult(exam, result){
+            const qi = result.questionIndexes;
+            if(qi && qi.length===result.answers.length &&
+               qi.every(i=>Number.isInteger(i)&&i>=0&&i<exam.questions.length)){
+                return qi.map(i=>exam.questions[i]);
+            }
+            return null;
         }
 
         async function viewStudentAnswers(resultId, studentName, examId) {
@@ -966,7 +1052,34 @@
                 <span class="font-bold">Calificación:</span>
                 <span class="grade-badge grade-${result.grade} text-lg">${result.grade} (${result.score}/${result.total})</span>
             </div>`;
-            exam.questions.forEach((q,idx)=>{
+            const qs = examQuestionsForResult(exam, result);
+            // PARCHE 07/12/2026: resultado viejo sin questionIndexes -> no
+            // hay detalle fiable que mostrar; solo la nota guardada y un
+            // aviso claro. Nunca inventar checks.
+            if(!qs){
+                html += `<div class="border border-amber-500 p-3 mb-3 rounded-lg bg-amber-900/30">
+                    <p class="font-semibold text-amber-300">Detalle por pregunta no disponible</p>
+                    <p class="text-sm mt-1">Este examen se rindió con una versión anterior de la app que no guardó el orden de las preguntas. El detalle pregunta por pregunta de este resultado no es confiable y por eso no se muestra. Solo vale la calificación de arriba: ${result.grade} (${result.score}/${result.total}).</p>
+                </div>`;
+                document.getElementById('viewAnswersContent').innerHTML = html;
+                modal.classList.remove('hidden'); modal.classList.add('flex');
+                return;
+            }
+            // Contador realista: se calcula comparando cada respuesta
+            // guardada con la clave de la pregunta que REALMENTE le tocó
+            // al alumno (mismo orden de la muestra), nunca con el orden
+            // del banco. Con el parche de guardado debe coincidir con
+            // result.score/result.total.
+            let correctCount = 0;
+            qs.forEach((q,idx)=>{
+                const ua=result.answers[idx]!==undefined?result.answers[idx]:-1;
+                if(ua===q.correct) correctCount++;
+            });
+            html += `<div class="mb-3 p-3 bg-gray-700/50 rounded-lg flex justify-between items-center">
+                <span class="font-bold">Respuestas correctas:</span>
+                <span class="font-bold">${correctCount} de ${qs.length}</span>
+            </div>`;
+            qs.forEach((q,idx)=>{
                 const ua=result.answers[idx]!==undefined?result.answers[idx]:-1;
                 const ut=ua===-1?"No respondió":q.options[ua];
                 const isCorrect=ua===q.correct;
@@ -982,11 +1095,19 @@
 
         // ===== EXAM TAKING =====
         async function startExam(exam) {
+            if(exam.area==='DPCC' && currentStudent?.excluirDPCC){showToast("Este examen no está asignado para ti","error");return;}
+            if(exam.availableFrom && parseDayStart(exam.availableFrom).getTime() > Date.now()){showToast("Este examen aún no abre","error");return;}
             const already = allResults.some(r=>r.studentId===currentStudent.id&&r.examId===exam.id);
             if(already){showToast("Ya rendiste este examen","info");return;}
 
             // Shuffle questions and options uniquely for each student
             currentExamQuestions = shuffleExamQuestions(exam.questions);
+            // PARCHE 03/12/2026: examen aleatorio — si el examen tiene banco
+            // (más preguntas que "preguntas por alumno"), cada alumno recibe
+            // una muestra distinta al azar; los vecinos no ven el mismo examen.
+            if(exam.questionsPerStudent && exam.questionsPerStudent < currentExamQuestions.length){
+                currentExamQuestions = currentExamQuestions.slice(0, exam.questionsPerStudent);
+            }
 
             const modal = document.getElementById('examTakeModal');
             document.getElementById('examTakeTitle').textContent = exam.title;
@@ -1030,8 +1151,13 @@
             };
             newSubmit.onclick = async () => {
                 if(submitted) return;
-                const answered = exam.questions.filter((_,idx)=>document.querySelector(`input[name="q${idx}"]:checked`)).length;
-                if(answered < exam.questions.length && !confirm(`Solo respondiste ${answered} de ${exam.questions.length} preguntas. ¿Entregar de todas formas?`))
+                // PARCHE 07/12/2026: contar sobre las preguntas MOSTRADAS
+                // (la muestra de 10), no sobre el banco completo (30); si
+                // no, al alumno que respondió las 10 le salía "Solo
+                // respondiste 10 de 30 preguntas".
+                const shownCount = currentExamQuestions.length;
+                const answered = currentExamQuestions.filter((_,idx)=>document.querySelector(`input[name="q${idx}"]:checked`)).length;
+                if(answered < shownCount && !confirm(`Solo respondiste ${answered} de ${shownCount} preguntas. ¿Entregar de todas formas?`))
                     return;
                 submitted = true;
                 disableAntiCheat(); stopExamTimer();
@@ -1047,17 +1173,33 @@
             qs.forEach((_,idx)=>{const s=document.querySelector(`input[name="q${idx}"]:checked`);answers.push(s?parseInt(s.value):-1);});
             let correct = 0;
             qs.forEach((q,idx)=>{if(answers[idx]===q.correct)correct++;});
-            const percent = (correct/exam.questions.length)*100;
+            const percent = (correct/qs.length)*100;
             let grade = "C";
             if(percent>=90) grade="AD";
             else if(percent>=75) grade="A";
             else if(percent>=60) grade="B";
+            // PARCHE 07/12/2026: las respuestas se guardan en el espacio del
+            // BANCO (índice de la opción dentro de exam.questions), no en el
+            // de la copia mezclada que vio el alumno. Las respuestas del
+            // alumno son índices sobre las opciones MEZCLADAS; si se
+            // guardaran así, "Ver respuestas" y el PDF las compararían con
+            // la clave del banco en orden original y mostrarían checks al
+            // azar (casos Yair 0/30 y Rodrigo 30/30 del 07/12). Al convertir
+            // cada respuesta a su índice en el banco (por el texto de la
+            // opción elegida), el detalle posterior empareja bien con
+            // questionIndexes. Si no hubo mezcla (qs === exam.questions),
+            // _bank no existe y la respuesta ya está en espacio del banco.
+            const bankAnswers = answers.map((a,idx)=>{
+                if(a===-1) return -1;
+                const bankIdx = (qs[idx]._bank!==undefined) ? qs[idx]._bank : idx;
+                return exam.questions[bankIdx].options.indexOf(qs[idx].options[a]);
+            });
             const resultRef = await addDoc(resultsRef,{
                 studentId:currentStudent.id,studentName:currentStudent.name,studentGrade:currentStudent.grade,
-                examId:exam.id,examTitle:exam.title,examArea:exam.area,grade,score:correct,total:exam.questions.length,
-                date:serverTimestamp(),answers
+                examId:exam.id,examTitle:exam.title,examArea:exam.area,grade,score:correct,total:qs.length,
+                date:serverTimestamp(),answers:bankAnswers,questionIndexes:qs.map((q,idx)=>(q._bank!==undefined)?q._bank:idx)
             });
-            showToast(`Nota: ${grade} (${correct}/${exam.questions.length})`, "success");
+            showToast(`Nota: ${grade} (${correct}/${qs.length})`, "success");
             await downloadPDFReport(resultRef.id, currentStudent.name, exam.id);
             if(currentStudent.phones&&currentStudent.phones[0]){
                 if(confirm("¿Enviar resultado por WhatsApp?"))
@@ -1075,7 +1217,7 @@
                 <div class="stat-card p-4 fade-in-up">
                     <div class="font-bold text-cyan-300">${escapeHtml(t.title)}</div>
                     <div class="text-sm text-gray-400">${t.area||'Sin área'}</div>
-                    <div class="text-xs text-gray-500">${t.dueDate ? '⏰ Entrega: ' + new Date(t.dueDate).toLocaleDateString('es-PE') : t.createdAt ? 'Publicado: ' + new Date(t.createdAt.toMillis()).toLocaleDateString('es-PE') : ''}</div>
+                    <div class="text-xs text-gray-500">${t.dueDate ? '⏰ Entrega: ' + formatDueDate(t.dueDate) : t.createdAt ? 'Publicado: ' + new Date(t.createdAt.toMillis()).toLocaleDateString('es-PE') : ''}</div>
                     <p class="text-gray-400 text-sm mt-1">${escapeHtml(t.description?.substring(0,100))}</p>
                     ${t.fileURL?`<a href="${t.fileURL}" target="_blank" class="text-cyan-400 text-sm"><i class="fas fa-download"></i> Recurso</a>`:''}
                     ${t.link?`<a href="${t.link}" target="_blank" class="text-blue-400 text-sm ml-2"><i class="fas fa-link"></i> Enlace</a>`:''}
@@ -1140,20 +1282,21 @@
         function renderStudentExams() {
             const container = document.getElementById('studentExamsList');
             if(!container||!currentStudent) return;
-            const exams = allExams.filter(e=>e.grade===currentStudent.grade);
+            const exams = allExams.filter(e=>e.grade===currentStudent.grade && !(currentStudent.excluirDPCC && e.area==='DPCC'));
             const now = Date.now();
             container.innerHTML = exams.map(e=>{
                 const alreadyTaken = allResults.some(r=>r.studentId===currentStudent.id&&r.examId===e.id);
-                const isOverdue = e.dueDate && new Date(e.dueDate).getTime() < now && !alreadyTaken;
+                const isOverdue = e.dueDate && parseDueDate(e.dueDate).getTime() < now && !alreadyTaken;
+                const notYetAvailable = e.availableFrom && parseDayStart(e.availableFrom).getTime() > now;
                 return `
                 <div class="stat-card p-4 flex justify-between items-center fade-in-up ${isOverdue ? 'opacity-60' : ''}">
                     <div>
-                        <div class="font-bold ${alreadyTaken ? 'text-gray-500' : isOverdue ? 'text-red-400' : 'text-emerald-400'}">${escapeHtml(e.title)} ${alreadyTaken ? '✓' : isOverdue ? '⚠️ VENCIDO' : ''}</div>
+                        <div class="font-bold ${alreadyTaken ? 'text-gray-500' : isOverdue ? 'text-red-400' : 'text-emerald-400'}">${escapeHtml(e.title)} ${alreadyTaken ? '✓' : isOverdue ? '⚠️ VENCIDO' : notYetAvailable ? '🕐 Disponible el ' + formatDueDate(e.availableFrom) : ''}</div>
                         <div class="text-sm text-gray-400">${e.area} · ${e.duration||30} min</div>
                         <div class="text-xs text-gray-500">${e.questions.length} preguntas</div>
-                        <div class="text-xs ${isOverdue ? 'text-red-400' : 'text-gray-500'}">${e.dueDate ? '⏰ Entrega: ' + new Date(e.dueDate).toLocaleDateString('es-PE') : e.createdAt ? 'Creado: ' + new Date(e.createdAt.toMillis()).toLocaleDateString('es-PE') : ''}</div>
+                        <div class="text-xs ${isOverdue ? 'text-red-400' : 'text-gray-500'}">${e.dueDate ? '⏰ Entrega: ' + formatDueDate(e.dueDate) : e.createdAt ? 'Creado: ' + new Date(e.createdAt.toMillis()).toLocaleDateString('es-PE') : ''}</div>
                     </div>
-                    ${!alreadyTaken ? `<button class="take-exam ${isOverdue ? 'bg-gray-600 cursor-not-allowed' : 'bg-purple-600 hover:bg-purple-700'} text-white px-4 py-2 rounded-lg transition" ${isOverdue ? 'disabled' : `data-exam='${JSON.stringify(e).replace(/'/g,"&apos;")}'`}>${isOverdue ? 'Vencido' : 'Rendir'}</button>` : ''}
+                    ${!alreadyTaken ? `<button class="take-exam ${isOverdue||notYetAvailable ? 'bg-gray-600 cursor-not-allowed' : 'bg-purple-600 hover:bg-purple-700'} text-white px-4 py-2 rounded-lg transition" ${isOverdue||notYetAvailable ? 'disabled' : `data-exam='${JSON.stringify(e).replace(/'/g,"&apos;")}'`}>${isOverdue ? 'Vencido' : notYetAvailable ? 'Aún no abre' : 'Rendir'}</button>` : ''}
                 </div>`;
             }).join('');
             document.querySelectorAll('.take-exam').forEach(btn=>btn.onclick=()=>startExam(JSON.parse(btn.dataset.exam)));
@@ -1196,11 +1339,11 @@
         // ===== IMPORT HELPERS =====
         function parseQuestionsFromText(text) {
             const lines=text.split(/\r?\n/); let questions=[], currentQuestion=null, currentOptions=[];
-            const qPat=/^\s*(\d+)\.\s+(.+)/, oPat=/^\s*([a-d])[\)\.]\s*(.+)/i;
+            const qPat=/^\s*(\d+)\.\s+(.+)/, oPat=/^\s*([a-e])[\)\.]\s*(.+)/i;
             for(let line of lines){line=line.trim();if(!line)continue;
-                const qM=line.match(qPat); if(qM){if(currentQuestion&&currentOptions.length===4)questions.push({text:currentQuestion,options:[...currentOptions],correct:-1});currentQuestion=qM[2];currentOptions=[];continue;}
-                const oM=line.match(oPat); if(oM&&currentQuestion){const idx=oM[1].toLowerCase().charCodeAt(0)-97;if(idx>=0&&idx<=3){while(currentOptions.length<idx)currentOptions.push("");currentOptions[idx]=oM[2];}}}
-            if(currentQuestion&&currentOptions.length===4)questions.push({text:currentQuestion,options:[...currentOptions],correct:-1});
+                const qM=line.match(qPat); if(qM){if(currentQuestion&&currentOptions.length>=4)questions.push({text:currentQuestion,options:[...currentOptions],correct:-1});currentQuestion=qM[2];currentOptions=[];continue;}
+                const oM=line.match(oPat); if(oM&&currentQuestion){const idx=oM[1].toLowerCase().charCodeAt(0)-97;if(idx>=0&&idx<=4){while(currentOptions.length<idx)currentOptions.push("");currentOptions[idx]=oM[2];}}}
+            if(currentQuestion&&currentOptions.length>=4)questions.push({text:currentQuestion,options:[...currentOptions],correct:-1});
             return questions;
         }
 
@@ -1217,14 +1360,14 @@
             if(indices&&indices.length===questions.length){for(let i=0;i<questions.length;i++)questions[i].correct=indices[i];statusDiv.innerHTML=' Respuestas detectadas correctamente.';}
             else{statusDiv.innerHTML=' No se detectaron respuestas. Se asignó opción 1 por defecto.';for(let i=0;i<questions.length;i++)questions[i].correct=0;}
             const editor=document.getElementById('questionsEditor');
-            for(const q of questions){const div=document.createElement('div');div.className='border rounded-lg p-3 bg-gray-800/70 relative exam-question-edit';div.innerHTML=`<button class="remove-question absolute top-2 right-2 text-red-500"><i class="fas fa-trash"></i></button><input type="text" placeholder="Pregunta" value="${escapeHtml(q.text)}" class="w-full bg-gray-700 border border-gray-600 p-2 rounded mb-2"><div class="grid grid-cols-2 gap-2">${q.options.map((o,i)=>`<input type="text" placeholder="Opción ${i+1}" value="${escapeHtml(o)}" class="bg-gray-700 border border-gray-600 p-2 rounded">`).join('')}</div><select class="correct-option mt-2 bg-gray-700 border border-gray-600 p-2 rounded w-full"><option value="0"${q.correct===0?' selected':''}>Opción 1</option><option value="1"${q.correct===1?' selected':''}>Opción 2</option><option value="2"${q.correct===2?' selected':''}>Opción 3</option><option value="3"${q.correct===3?' selected':''}>Opción 4</option></select>`;editor.appendChild(div);div.querySelector('.remove-question').onclick=function(){div.remove();};}
+            for(const q of questions){const div=document.createElement('div');div.className='border rounded-lg p-3 bg-gray-800/70 relative exam-question-edit';div.innerHTML=`<button class="remove-question absolute top-2 right-2 text-red-500"><i class="fas fa-trash"></i></button><input type="text" placeholder="Pregunta" value="${escapeHtml(q.text)}" class="w-full bg-gray-700 border border-gray-600 p-2 rounded mb-2"><div class="grid grid-cols-2 gap-2">${q.options.map((o,i)=>`<input type="text" placeholder="Opción ${i+1}" value="${escapeHtml(o)}" class="bg-gray-700 border border-gray-600 p-2 rounded">`).join('')}</div>${correctSelectHTML(q.correct, q.options.length)}`;editor.appendChild(div);div.querySelector('.remove-question').onclick=function(){div.remove();};}
             setTimeout(()=>statusDiv.classList.add('hidden'),3000); showToast(`Se importaron ${questions.length} preguntas con respuestas.`,"success"); return true;
         }
 
         function importQuestionsSimple(text) {
             const questions=parseQuestionsFromText(text); if(!questions.length){showToast("No se encontraron preguntas","error");return false;}
             const editor=document.getElementById('questionsEditor');
-            for(const q of questions){const div=document.createElement('div');div.className='border rounded-lg p-3 bg-gray-800/70 relative exam-question-edit';div.innerHTML=`<button class="remove-question absolute top-2 right-2 text-red-500"><i class="fas fa-trash"></i></button><input type="text" placeholder="Pregunta" value="${escapeHtml(q.text)}" class="w-full bg-gray-700 border border-gray-600 p-2 rounded mb-2"><div class="grid grid-cols-2 gap-2">${q.options.map((o,i)=>`<input type="text" placeholder="Opción ${i+1}" value="${escapeHtml(o)}" class="bg-gray-700 border border-gray-600 p-2 rounded">`).join('')}</div><select class="correct-option mt-2 bg-gray-700 border border-gray-600 p-2 rounded w-full"><option value="0">Opción 1</option><option value="1">Opción 2</option><option value="2">Opción 3</option><option value="3">Opción 4</option></select>`;editor.appendChild(div);div.querySelector('.remove-question').onclick=function(){div.remove();};}
+            for(const q of questions){const div=document.createElement('div');div.className='border rounded-lg p-3 bg-gray-800/70 relative exam-question-edit';div.innerHTML=`<button class="remove-question absolute top-2 right-2 text-red-500"><i class="fas fa-trash"></i></button><input type="text" placeholder="Pregunta" value="${escapeHtml(q.text)}" class="w-full bg-gray-700 border border-gray-600 p-2 rounded mb-2"><div class="grid grid-cols-2 gap-2">${q.options.map((o,i)=>`<input type="text" placeholder="Opción ${i+1}" value="${escapeHtml(o)}" class="bg-gray-700 border border-gray-600 p-2 rounded">`).join('')}</div>${correctSelectHTML(-1, q.options.length)}`;editor.appendChild(div);div.querySelector('.remove-question').onclick=function(){div.remove();};}
             showToast(`Se importaron ${questions.length} preguntas. Verifica respuestas.`,"info");return true;
         }
 
@@ -1319,16 +1462,17 @@
                 const topic=document.getElementById('examTopic').value,num=parseInt(document.getElementById('numQuestions').value);if(!topic)return showToast("Escribe el tema");
                 const btn=document.getElementById('generateQuestions');btn.disabled=true;btn.innerHTML='<div class="spinner"></div>';
                 try{const res=await fetch("https://api.deepseek.com/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${DEEPSEEK_API_KEY}`},body:JSON.stringify({model:"deepseek-chat",messages:[{role:"user",content:`Genera ${num} preguntas de opción múltiple sobre: "${topic}". IMPORTANTE: Las 3 opciones incorrectas deben ser verosímiles, relacionadas al tema y no obviamente falsas. Todas las 4 opciones deben tener longitud similar. Las respuestas correctas deben estar distribuidas en posiciones variadas. Devuelve SOLO JSON: [{"text":"...","options":["a","b","c","d"],"correct":0}]`}],temperature:.7})});const data=await res.json();let content=data.choices[0].message.content;let clean=content.replace(/```json/g,'').replace(/```/g,'').trim();let questions=JSON.parse(clean);validateQuestions(questions);// Shuffle correct answer position so no pattern is detectable (prevents "longest answer is correct")
-questions.forEach(q=>{const t=q.options[q.correct];shuffleArray(q.options);q.correct=q.options.indexOf(t);});const editor=document.getElementById('questionsEditor');editor.innerHTML='';questions.forEach((q,i)=>{const div=document.createElement('div');div.className='border rounded-lg p-3 bg-gray-800/70 relative exam-question-edit';div.innerHTML=`<button class="remove-question absolute top-2 right-2 text-red-500"><i class="fas fa-trash"></i></button><input type="text" placeholder="Pregunta" value="${escapeHtml(q.text)}" class="w-full bg-gray-700 border border-gray-600 p-2 rounded mb-2"><div class="grid grid-cols-2 gap-2">${q.options.map((o,i)=>`<input type="text" placeholder="Opción ${i+1}" value="${escapeHtml(o)}" class="bg-gray-700 border border-gray-600 p-2 rounded">`).join('')}</div><select class="correct-option mt-2 bg-gray-700 border border-gray-600 p-2 rounded w-full"><option value="0"${q.correct===0?' selected':''}>Opción 1</option><option value="1"${q.correct===1?' selected':''}>Opción 2</option><option value="2"${q.correct===2?' selected':''}>Opción 3</option><option value="3"${q.correct===3?' selected':''}>Opción 4</option></select>`;editor.appendChild(div);div.querySelector('.remove-question').onclick=function(){div.remove();};});showToast(`Preguntas generadas (${questions.length})`,"success");}catch(e){showToast(e.message||"Error con el servicio","error");}finally{btn.disabled=false;btn.innerHTML='<i class="fas fa-bolt"></i> Generar';}
+questions.forEach(q=>{const t=q.options[q.correct];shuffleArray(q.options);q.correct=q.options.indexOf(t);});const editor=document.getElementById('questionsEditor');editor.innerHTML='';questions.forEach((q,i)=>{const div=document.createElement('div');div.className='border rounded-lg p-3 bg-gray-800/70 relative exam-question-edit';div.innerHTML=`<button class="remove-question absolute top-2 right-2 text-red-500"><i class="fas fa-trash"></i></button><input type="text" placeholder="Pregunta" value="${escapeHtml(q.text)}" class="w-full bg-gray-700 border border-gray-600 p-2 rounded mb-2"><div class="grid grid-cols-2 gap-2">${q.options.map((o,i)=>`<input type="text" placeholder="Opción ${i+1}" value="${escapeHtml(o)}" class="bg-gray-700 border border-gray-600 p-2 rounded">`).join('')}</div>${correctSelectHTML(q.correct, q.options.length)}`;editor.appendChild(div);div.querySelector('.remove-question').onclick=function(){div.remove();};});showToast(`Preguntas generadas (${questions.length})`,"success");}catch(e){showToast(e.message||"Error con el servicio","error");}finally{btn.disabled=false;btn.innerHTML='<i class="fas fa-bolt"></i> Generar';}
             };
             document.getElementById('publishExam').onclick=async()=>{
                 const title=document.getElementById('examTitle').value,grade=document.getElementById('examGrade').value,area=document.getElementById('examArea').value,duration=parseInt(document.getElementById('examDuration').value)||30;
                 const qDivs=document.querySelectorAll('#questionsEditor>div');const questions=[];
-                qDivs.forEach(div=>{const inputs=div.querySelectorAll('input[type="text"]');const text=inputs[0]?.value?.trim();const options=[inputs[1]?.value?.trim(),inputs[2]?.value?.trim(),inputs[3]?.value?.trim(),inputs[4]?.value?.trim()];const correct=parseInt(div.querySelector('.correct-option')?.value||0);if(text&&options.every(o=>o))questions.push({text,options,correct});});
+                qDivs.forEach(div=>{const inputs=div.querySelectorAll('input[type="text"]');const text=inputs[0]?.value?.trim();const options=[...inputs].slice(1).map(i=>i?.value?.trim());const correct=parseInt(div.querySelector('.correct-option')?.value||0);if(text&&options.every(o=>o))questions.push({text,options,correct});});
                 if(!title||!grade||!area||!questions.length)return showToast("Complete todos los campos y al menos una pregunta","error");
                 try{validateQuestions(questions);}catch(e){return showToast(e.message,"error");}
-                await addDoc(examsRef,{title,grade,area,duration,questions,dueDate:document.getElementById('examDueDate').value||null,createdAt:serverTimestamp()});showToast("Examen publicado","success");
-                document.getElementById('examTitle').value='';document.getElementById('examTopic').value='';document.getElementById('examDuration').value='30';document.getElementById('examDueDate').value='';document.getElementById('questionsEditor').innerHTML='';document.getElementById('numQuestions').value='5';
+                const questionsPerStudent=parseInt(document.getElementById('examQuestionsPerStudent').value)||null;
+                await addDoc(examsRef,{title,grade,area,duration,questions,questionsPerStudent,dueDate:document.getElementById('examDueDate').value||null,createdAt:serverTimestamp()});showToast("Examen publicado","success");
+                document.getElementById('examTitle').value='';document.getElementById('examTopic').value='';document.getElementById('examDuration').value='30';document.getElementById('examDueDate').value='';document.getElementById('examQuestionsPerStudent').value='';document.getElementById('questionsEditor').innerHTML='';document.getElementById('numQuestions').value='5';
             };
             document.getElementById('addStudent').onclick=async()=>{
                 const name=document.getElementById('newStudentName').value.trim().toUpperCase(),grade=document.getElementById('newStudentGrade').value,phone=document.getElementById('newStudentPhone').value.trim();
@@ -1416,7 +1560,7 @@ questions.forEach(q=>{const t=q.options[q.correct];shuffleArray(q.options);q.cor
             // Modals
             const mm=document.getElementById('manualQuestionModal'),ob=document.getElementById('manualQuestionBtn'),cb=document.getElementById('closeManualModal'),ab=document.getElementById('addManualQuestionBtn'),cq=document.getElementById('clearQuestionsBtn');
             ob.onclick=()=>mm.classList.remove('hidden');cb.onclick=()=>mm.classList.add('hidden');
-            ab.onclick=()=>{const t=document.getElementById('manualQuestionText').value.trim(),o0=document.getElementById('manualOption0').value.trim(),o1=document.getElementById('manualOption1').value.trim(),o2=document.getElementById('manualOption2').value.trim(),o3=document.getElementById('manualOption3').value.trim(),c=parseInt(document.getElementById('manualCorrect').value);if(!t||!o0||!o1||!o2||!o3)return showToast("Complete todos los campos","error");const ed=document.getElementById('questionsEditor');const d=document.createElement('div');d.className='border rounded-lg p-3 bg-gray-800/70 relative exam-question-edit';d.innerHTML=`<button class="remove-question absolute top-2 right-2 text-red-500"><i class="fas fa-trash"></i></button><input type="text" placeholder="Pregunta" value="${escapeHtml(t)}" class="w-full bg-gray-700 border border-gray-600 p-2 rounded mb-2"><div class="grid grid-cols-2 gap-2"><input type="text" placeholder="Opción 1" value="${escapeHtml(o0)}" class="bg-gray-700 border border-gray-600 p-2 rounded"><input type="text" placeholder="Opción 2" value="${escapeHtml(o1)}" class="bg-gray-700 border border-gray-600 p-2 rounded"><input type="text" placeholder="Opción 3" value="${escapeHtml(o2)}" class="bg-gray-700 border border-gray-600 p-2 rounded"><input type="text" placeholder="Opción 4" value="${escapeHtml(o3)}" class="bg-gray-700 border border-gray-600 p-2 rounded"></div><select class="correct-option mt-2 bg-gray-700 border border-gray-600 p-2 rounded w-full"><option value="0"${c===0?' selected':''}>Opción 1</option><option value="1"${c===1?' selected':''}>Opción 2</option><option value="2"${c===2?' selected':''}>Opción 3</option><option value="3"${c===3?' selected':''}>Opción 4</option></select>`;ed.appendChild(d);d.querySelector('.remove-question').onclick=function(){d.remove();};document.getElementById('manualQuestionText').value='';document.getElementById('manualOption0').value='';document.getElementById('manualOption1').value='';document.getElementById('manualOption2').value='';document.getElementById('manualOption3').value='';mm.classList.add('hidden');showToast("Pregunta añadida","success");};
+            ab.onclick=()=>{const t=document.getElementById('manualQuestionText').value.trim(),o0=document.getElementById('manualOption0').value.trim(),o1=document.getElementById('manualOption1').value.trim(),o2=document.getElementById('manualOption2').value.trim(),o3=document.getElementById('manualOption3').value.trim(),o4=document.getElementById('manualOption4').value.trim(),c=parseInt(document.getElementById('manualCorrect').value);if(!t||!o0||!o1||!o2||!o3||!o4)return showToast("Complete todos los campos","error");const ed=document.getElementById('questionsEditor');const d=document.createElement('div');d.className='border rounded-lg p-3 bg-gray-800/70 relative exam-question-edit';d.innerHTML=`<button class="remove-question absolute top-2 right-2 text-red-500"><i class="fas fa-trash"></i></button><input type="text" placeholder="Pregunta" value="${escapeHtml(t)}" class="w-full bg-gray-700 border border-gray-600 p-2 rounded mb-2"><div class="grid grid-cols-2 gap-2"><input type="text" placeholder="Opción 1" value="${escapeHtml(o0)}" class="bg-gray-700 border border-gray-600 p-2 rounded"><input type="text" placeholder="Opción 2" value="${escapeHtml(o1)}" class="bg-gray-700 border border-gray-600 p-2 rounded"><input type="text" placeholder="Opción 3" value="${escapeHtml(o2)}" class="bg-gray-700 border border-gray-600 p-2 rounded"><input type="text" placeholder="Opción 4" value="${escapeHtml(o3)}" class="bg-gray-700 border border-gray-600 p-2 rounded"><input type="text" placeholder="Opción 5" value="${escapeHtml(o4)}" class="bg-gray-700 border border-gray-600 p-2 rounded"></div>${correctSelectHTML(c, 5)}`;ed.appendChild(d);d.querySelector('.remove-question').onclick=function(){d.remove();};document.getElementById('manualQuestionText').value='';document.getElementById('manualOption0').value='';document.getElementById('manualOption1').value='';document.getElementById('manualOption2').value='';document.getElementById('manualOption3').value='';document.getElementById('manualOption4').value='';mm.classList.add('hidden');showToast("Pregunta añadida","success");};
             cq.onclick=()=>{if(confirm("¿Eliminar todas las preguntas?")){document.getElementById('questionsEditor').innerHTML='';showToast("Editor limpiado","success");}};
 
             const im=document.getElementById('importQuestionsModal'),oi=document.getElementById('importQuestionsBtn'),ci=document.getElementById('closeImportModal'),si=document.getElementById('processImportSimpleBtn'),ai=document.getElementById('processImportWithAIBtn');
@@ -1431,7 +1575,7 @@ questions.forEach(q=>{const t=q.options[q.correct];shuffleArray(q.options);q.cor
                 if(!confirm('¿Auto-calificar como C a estudiantes que no rindieron exámenes vencidos?'))return;
                 const btn=document.getElementById('autoGradeOverdueBtn');btn.disabled=true;btn.innerHTML='<div class="spinner"></div>';
                 const now=Date.now();let count=0;
-                const overdueExams=allExams.filter(e=>e.dueDate&&new Date(e.dueDate).getTime()<now);
+                const overdueExams=allExams.filter(e=>e.dueDate&&parseDueDate(e.dueDate).getTime()<now);
                 for(const exam of overdueExams){
                     const students=allStudents.filter(s=>s.grade===exam.grade);
                     for(const student of students){
