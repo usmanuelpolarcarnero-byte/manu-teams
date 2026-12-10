@@ -415,6 +415,7 @@
                 <h2 id="examTakeTitle" class="text-2xl font-bold text-cyan-300"></h2>
                 <span id="examTakeTimer" class="text-lg font-mono font-bold text-cyan-400 bg-gray-800 px-4 py-2 rounded-lg"></span>
             </div>
+            <div id="examTakeIntro" class="mb-4"></div>
             <div id="examTakeQuestions"></div>
             <div class="flex justify-end gap-3 mt-6">
                 <button id="cancelExam" class="bg-gray-600 px-4 py-2 rounded-lg">Cancelar</button>
@@ -1204,6 +1205,14 @@
             const modal = document.getElementById('examTakeModal');
             document.getElementById('examTakeTitle').textContent = exam.title;
             document.getElementById('examTakeTimer').textContent = '--:--';
+            // PARCHE 09/12/2026: mostrar el mensaje y las instrucciones del examen
+            // (campos description/instructions guardados en Firestore) antes de las
+            // preguntas; si el examen no los tiene, no se muestra nada.
+            const introDiv = document.getElementById('examTakeIntro');
+            if(introDiv){
+                introDiv.innerHTML = (exam.description ? `<div class="mb-3 p-3 rounded-lg bg-cyan-900/40 border border-cyan-700/50"><p class="text-sm text-cyan-100">${escapeHtml(exam.description)}</p></div>` : '')
+                    + (exam.instructions ? `<div class="mb-3 p-3 rounded-lg bg-gray-700/50 border border-gray-600"><p class="text-sm text-gray-200"><span class="font-bold text-amber-300">Instrucciones: </span>${escapeHtml(exam.instructions)}</p></div>` : '');
+            }
             const questionsDiv = document.getElementById('examTakeQuestions');
             questionsDiv.innerHTML = currentExamQuestions.map((q,idx)=>`
                 <div class="mb-4 border-b border-gray-600 pb-3">
@@ -1400,7 +1409,7 @@
                     <div>
                         <div class="font-bold ${alreadyTaken ? 'text-gray-500' : isOverdue ? 'text-red-400' : 'text-emerald-400'}">${escapeHtml(e.title)} ${alreadyTaken ? '✓' : isOverdue ? '⚠️ VENCIDO' : notYetAvailable ? '🕐 Disponible el ' + formatDueDate(e.availableFrom) : ''}</div>
                         <div class="text-sm text-gray-400">${e.area} · ${e.duration||30} min</div>
-                        <div class="text-xs text-gray-500">${e.questions.length} preguntas</div>
+                        <div class="text-xs text-gray-500">${e.questionsPerStudent || e.questions.length} preguntas</div>
                         <div class="text-xs ${isOverdue ? 'text-red-400' : 'text-gray-500'}">${e.dueDate ? '⏰ Entrega: ' + formatDueDate(e.dueDate) : e.createdAt ? 'Creado: ' + new Date(e.createdAt.toMillis()).toLocaleDateString('es-PE') : ''}</div>
                     </div>
                     ${!alreadyTaken ? `<button class="take-exam ${isOverdue||notYetAvailable ? 'bg-gray-600 cursor-not-allowed' : 'bg-purple-600 hover:bg-purple-700'} text-white px-4 py-2 rounded-lg transition" ${isOverdue||notYetAvailable ? 'disabled' : `data-exam='${JSON.stringify(e).replace(/'/g,"&apos;")}'`}>${isOverdue ? 'Vencido' : notYetAvailable ? 'Aún no abre' : 'Rendir'}</button>` : ''}
